@@ -1,0 +1,23 @@
+{
+  "name": "blockfarmeditor",
+  "description": "Skills for working with Block Farm Editor, the visual block editor for Umbraco: build blocks and block areas, and read or change the blocks on a page.",
+  "author": {
+    "name": "farmergeek94"
+  },
+  "homepage": "https://blockfarmeditor.com/readme",
+  "repository": "https://github.com/farmergeek94/blockfarmeditor",
+  "license": "MIT",
+  "keywords": ["umbraco", "blockfarmeditor", "cms", "blocks"],
+  "mcpServers": {
+    "blockfarmeditor": {
+      "command": "node",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/mcp/server.mjs"],
+      "env": {
+        "UMBRACO_BASE_URL": "${UMBRACO_BASE_URL:-}",
+        "UMBRACO_CLIENT_ID": "${UMBRACO_CLIENT_ID:-}",
+        "UMBRACO_CLIENT_SECRET": "${UMBRACO_CLIENT_SECRET:-}",
+        "NODE_EXTRA_CA_CERTS": "${NODE_EXTRA_CA_CERTS:-}"
+      }
+    }
+  }
+}
