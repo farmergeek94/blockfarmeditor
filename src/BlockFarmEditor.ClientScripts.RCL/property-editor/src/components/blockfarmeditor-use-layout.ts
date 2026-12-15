@@ -4,7 +4,6 @@ import { type UmbModalContext, type UmbModalExtensionElement } from '@umbraco-cm
 import { UmbLitElement } from "@umbraco-cms/backoffice/lit-element";
 import { UrlHelper } from "../../../helpers/UrlHelper";
 import { repeat } from "lit/directives/repeat.js";
-import { UMB_AUTH_CONTEXT, UmbAuthContext } from "@umbraco-cms/backoffice/auth";
 import type { UseLayoutModalData, UseLayoutModalResult } from "../tokens/use-layout-modal.token";
 
 import type { Layout, Layouts } from '../../../models/Layout';
@@ -17,14 +16,6 @@ import { GenerateGuid } from "../../../helpers/GuidHelper";
 
 @customElement('bf-use-layout-modal')
 export class UseLayoutModalElement extends UmbLitElement implements UmbModalExtensionElement<UseLayoutModalData, UseLayoutModalResult> {
-    authContext?: UmbAuthContext;
-    constructor() {
-        super();
-        this.consumeContext(UMB_AUTH_CONTEXT, (context) => {
-            this.authContext = context;
-        })
-    }
-
     @state()
     private _filteredLayouts: Layouts = {};
 
@@ -42,12 +33,10 @@ export class UseLayoutModalElement extends UmbLitElement implements UmbModalExte
     private _layouts?: Layouts;
 
     firstUpdated() {
-        this.authContext?.getLatestToken().then(token => 
-            fetch(`${UrlHelper.getBaseUrl()}/umbraco/blockfarmeditor/getlayouts/`, {
+        fetch(`${UrlHelper.getBaseUrl()}/umbraco/blockfarmeditor/getlayouts/`, {
                 credentials: 'include',
                 headers: {
-                    'Content-Type': 'application/json',
-                    Authorization: `Bearer ${token}`
+                    'Content-Type': 'application/json'
                 },
                 method: 'POST'
             }).then((response) => {
@@ -76,7 +65,7 @@ export class UseLayoutModalElement extends UmbLitElement implements UmbModalExte
                 }
             }).catch((error) => {
                 console.error('Error fetching block definitions:', error);
-            }));
+            });
     }
 
     #handleSearch = (e: InputEvent) => {

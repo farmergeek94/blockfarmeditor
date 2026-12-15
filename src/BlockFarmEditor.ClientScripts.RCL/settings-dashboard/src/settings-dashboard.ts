@@ -2,7 +2,6 @@ import { css, html, type PropertyValues } from 'lit'
 import { customElement, state } from 'lit/decorators.js'
 import type { UmbPropertyEditorUiElement } from '@umbraco-cms/backoffice/property-editor'
 import { UmbLitElement } from '@umbraco-cms/backoffice/lit-element'
-import { UMB_AUTH_CONTEXT, type UmbAuthContext } from '@umbraco-cms/backoffice/auth'
 import type { Layout, Layouts } from '../../models/Layout'
 import { UMB_NOTIFICATION_CONTEXT, type UmbNotificationContext } from '@umbraco-cms/backoffice/notification'
 import { UMB_MODAL_MANAGER_CONTEXT, type UmbModalManagerContext } from '@umbraco-cms/backoffice/modal'
@@ -21,15 +20,11 @@ import './components/bf-import-modal';
  */
 @customElement('blockfarmeditor-settings-dashboard')
 export class SettingsDashboard extends UmbLitElement implements UmbPropertyEditorUiElement {
-    authContext?: UmbAuthContext
     notificationContext?: UmbNotificationContext
     modalManager?: UmbModalManagerContext
 
     constructor() {
         super()
-        this.consumeContext(UMB_AUTH_CONTEXT, (context) => {
-            this.authContext = context;
-        });
         this.consumeContext(UMB_NOTIFICATION_CONTEXT, (context) => {
             this.notificationContext = context;
         });
@@ -76,12 +71,9 @@ export class SettingsDashboard extends UmbLitElement implements UmbPropertyEdito
     }
 
     private loadLayouts() {
-        this.authContext?.getLatestToken().then(x => fetch(`${UrlHelper.getBaseUrl()}/umbraco/blockfarmeditor/getlayouts`, {
+        fetch(`${UrlHelper.getBaseUrl()}/umbraco/blockfarmeditor/getlayouts`, {
             credentials: 'include',
-            method: 'POST',
-            headers: {
-                'Authorization': `Bearer ${x}`
-            }
+            method: 'POST'
         }).then((response) => {
             if (response.ok) {
                 response.json().then((data) => {
@@ -99,7 +91,7 @@ export class SettingsDashboard extends UmbLitElement implements UmbPropertyEdito
                     }
                 });
             }
-        }));
+        });
     }
 
     #exportDefinitions() {
@@ -107,12 +99,10 @@ export class SettingsDashboard extends UmbLitElement implements UmbPropertyEdito
         modal?.onSubmit().then(async (result: ExportModalResult) => {
             if (result && result.selectedDefinitions.length > 0) {
                 try {
-                    const token = await this.authContext?.getLatestToken();
                     const response = await fetch(`${UrlHelper.getBaseUrl()}/umbraco/blockfarmeditor/definitions/exportpackage`, {
                         credentials: 'include',
                         method: 'POST',
                         headers: {
-                            'Authorization': `Bearer ${token}`,
                             'Content-Type': 'application/json'
                         },
                         body: JSON.stringify({
@@ -176,7 +166,6 @@ export class SettingsDashboard extends UmbLitElement implements UmbPropertyEdito
         const modal = this.modalManager?.open(this, BLOCKFARMEDITOR_IMPORT_MODAL, {});
         modal?.onSubmit().then(async (result: ImportModalResult) => {
             try {
-                const token = await this.authContext?.getLatestToken();
                 const formData = new FormData();
                 
                 if (result.file) {
@@ -193,9 +182,6 @@ export class SettingsDashboard extends UmbLitElement implements UmbPropertyEdito
                 const response = await fetch(url.toString(), {
                     credentials: 'include',
                     method: 'POST',
-                    headers: {
-                        'Authorization': `Bearer ${token}`
-                    },
                     body: formData
                 });
 
@@ -226,33 +212,28 @@ export class SettingsDashboard extends UmbLitElement implements UmbPropertyEdito
     }
 
     #deleteLayout(layout: Layout) {
-        this.authContext?.getLatestToken().then(token => {
-            fetch(`${UrlHelper.getBaseUrl()}/umbraco/blockfarmeditor/layouts/delete/${layout.key}`, {
-                credentials: 'include',
-                headers: {
-                    'Authorization': `Bearer ${token}`
-                },
-                method: 'DELETE'
-            }).then((response) => {
-                if (response.ok) {
-                    this.notificationContext?.peek('positive', {
-                        data: {
-                            message: 'Layout deleted successfully',
-                        }
-                    });
-                    this.loadLayouts();
-                } else {
-                    this.notificationContext?.peek('danger', {
-                        data: {
-                            message: 'Failed to delete layout: ' + response.statusText,
-                        },
-                        action: {
-                            label: 'Retry',
-                            onClick: () => this.#deleteLayout(layout)
-                        }
-                    });
-                }
-            });
+        fetch(`${UrlHelper.getBaseUrl()}/umbraco/blockfarmeditor/layouts/delete/${layout.key}`, {
+            credentials: 'include',
+            method: 'DELETE'
+        }).then((response) => {
+            if (response.ok) {
+                this.notificationContext?.peek('positive', {
+                    data: {
+                        message: 'Layout deleted successfully',
+                    }
+                });
+                this.loadLayouts();
+            } else {
+                this.notificationContext?.peek('danger', {
+                    data: {
+                        message: 'Failed to delete layout: ' + response.statusText,
+                    },
+                    action: {
+                        label: 'Retry',
+                        onClick: () => this.#deleteLayout(layout)
+                    }
+                });
+            }
         });
     }
 

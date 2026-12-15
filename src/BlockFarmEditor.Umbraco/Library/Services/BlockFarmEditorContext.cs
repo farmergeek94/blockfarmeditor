@@ -74,7 +74,7 @@ namespace BlockFarmEditor.Umbraco.Library.Services
                 var loginId = hasPermissions.Result.LoginNodeId;
                 // override the edit mode to false
                 _isEditMode = false;
-                return context.Content?.GetById(loginId);
+                return context.Content == null ? null : await context.Content.GetByIdAsync(loginId);
             }
 
             // Generate cache key from user ID and content ID
@@ -96,7 +96,7 @@ namespace BlockFarmEditor.Umbraco.Library.Services
                 _isEditMode = false;
                 // User is unauthorized - redirect to error page
                 var errorPageId = hasPermissions.Result.NoAccessNodeId;
-                var errorPage = context.Content?.GetById(errorPageId);
+                var errorPage = context.Content == null ? null : await context.Content.GetByIdAsync(errorPageId);
 
                 if (errorPage != null)
                 {

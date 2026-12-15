@@ -2,7 +2,7 @@ import { css, html } from 'lit';
 import { customElement, state } from 'lit/decorators.js';
 import { UmbModalBaseElement } from '@umbraco-cms/backoffice/modal';
 import type { BlockFarmEditorModalData, BlockFarmEditorModalResult } from '../tokens/blockfarm-editor-modal.token';
-import { PreviewService } from '@umbraco-cms/backoffice/external/backend-api';
+import { DocumentService } from '@umbraco-cms/backoffice/external/backend-api';
 import { BLOCKFARMEDITOR_PROPERTIES_MODAL, type BlockPropertiesModalData, type BlockPropertiesModalResult } from '../tokens/block-properties-modal.token';
 import { BLOCKFARMEDITOR_ADD_BLOCK_MODAL, type AddBlockModalData, type AddBlockModalResult } from '../tokens/add-block-modal.token';
 import { UmbModalRouteRegistrationController } from '@umbraco-cms/backoffice/router';
@@ -73,7 +73,14 @@ export class BlockFarmEditorModal extends UmbModalBaseElement<BlockFarmEditorMod
     private contentUnique?: string;
 
     async firstUpdated() {
-        await PreviewService.postPreview();
+        // Umbraco 19 removed the enter-preview endpoint: requesting a preview URL now starts the
+        // preview session, so the iframe below renders the draft version of the content.
+        if (this.data?.contentUnique) {
+            await DocumentService.getDocumentByIdPreviewUrl({
+                path: { id: this.data.contentUnique },
+                query: { providerAlias: 'umbDocumentUrlProvider', culture: this.data.culture ?? undefined }
+            });
+        }
         this.contentUnique = this.data?.contentUnique;
     }
 

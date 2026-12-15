@@ -1,5 +1,4 @@
 import { UMB_ACTION_EVENT_CONTEXT, UmbActionEventContext } from '@umbraco-cms/backoffice/action'
-import { UMB_AUTH_CONTEXT, UmbAuthContext } from '@umbraco-cms/backoffice/auth'
 import { UMB_DOCUMENT_TYPE_WORKSPACE_CONTEXT } from '@umbraco-cms/backoffice/document-type'
 import { UmbRequestReloadStructureForEntityEvent } from '@umbraco-cms/backoffice/entity-action'
 import { UmbLitElement } from '@umbraco-cms/backoffice/lit-element'
@@ -15,16 +14,12 @@ import { UrlHelper } from '../../helpers/UrlHelper';
  */
 @customElement('blockfarmeditor-definitions')
 export class DefinitionsWorkspace extends UmbLitElement {
-  private authContext?: UmbAuthContext
   private moduleManager?: UmbModalManagerContext;
   private notificationContext?: UmbNotificationContext;
   #eventContext?: UmbActionEventContext;
   constructor() {
     super()
     this._onSubmit = this._onSubmit.bind(this);
-    this.consumeContext(UMB_AUTH_CONTEXT, (authContext) => {
-      this.authContext = authContext
-    })
     // [TODO: Remove this when the UmbActionEventContext is available in the context]
     this.consumeContext(UMB_ACTION_EVENT_CONTEXT , (actionEventContext) => {
       this.#eventContext = actionEventContext;
@@ -42,7 +37,7 @@ export class DefinitionsWorkspace extends UmbLitElement {
 
     this.consumeContext(UMB_DOCUMENT_TYPE_WORKSPACE_CONTEXT, (instance) => {
       this.observe(instance?.data, (documentType) => {
-        if (documentType && this.authContext) {
+        if (documentType) {
           this.fetchFormData(documentType.alias);
         }
       })
@@ -83,18 +78,16 @@ export class DefinitionsWorkspace extends UmbLitElement {
   private saving = false
 
   fetchFormData(documentType: string) {
-    this.authContext?.getLatestToken().then((token) => {
-      return fetch(`${UrlHelper.getBaseUrl()}/umbraco/blockfarmeditor/definitions?alias=${documentType}`, {
-        headers: { Authorization: `Bearer ${token}` }
-      }).then(response => response.json()).then(json => {
-        if (json && json.data) {
-          this.formData = json.data;
-          this.isEditing = true;
-        } else {
-          this.formData = { ...this.formData, contentTypeAlias: documentType };
-        }
-        this.fetchCategories();
-      })
+    fetch(`${UrlHelper.getBaseUrl()}/umbraco/blockfarmeditor/definitions?alias=${documentType}`, {
+      credentials: 'include'
+    }).then(response => response.json()).then(json => {
+      if (json && json.data) {
+        this.formData = json.data;
+        this.isEditing = true;
+      } else {
+        this.formData = { ...this.formData, contentTypeAlias: documentType };
+      }
+      this.fetchCategories();
     }).catch(error => {
       this.notificationContext?.peek("danger", {
         data: {
@@ -107,15 +100,13 @@ export class DefinitionsWorkspace extends UmbLitElement {
   }
 
   fetchCategories() {
-    this.authContext?.getLatestToken().then((token) => {
-      return fetch(`${UrlHelper.getBaseUrl()}/umbraco/blockfarmeditor/definitions/categories`, {
-        headers: { Authorization: `Bearer ${token}` }
-      }).then(response => response.json()).then(json => {
-        if (json && json.data) {
-          this.categories = json.data;
-          this.newCategory = !this.categories.includes(this.formData.category);
-        }
-      })
+    fetch(`${UrlHelper.getBaseUrl()}/umbraco/blockfarmeditor/definitions/categories`, {
+      credentials: 'include'
+    }).then(response => response.json()).then(json => {
+      if (json && json.data) {
+        this.categories = json.data;
+        this.newCategory = !this.categories.includes(this.formData.category);
+      }
     }).catch(error => {
       this.notificationContext?.peek("danger", {
         data: {
@@ -127,73 +118,65 @@ export class DefinitionsWorkspace extends UmbLitElement {
   }
 
   updateDefinition() {
-    if (this.authContext) {
-      this.authContext.getLatestToken().then((token) => {
-        fetch(`${UrlHelper.getBaseUrl()}/umbraco/blockfarmeditor/definitions/update/${this.formData.id}`, {
-          method: "PUT",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`
-          },
-          body: JSON.stringify(this.formData)
+    fetch(`${UrlHelper.getBaseUrl()}/umbraco/blockfarmeditor/definitions/update/${this.formData.id}`, {
+      method: "PUT",
+      credentials: 'include',
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify(this.formData)
+    }).then(response => response.json()).then(json => {
+      if (json && json.data) {
+        this.formData = json.data;
+        this.saving = false;
+        this.fetchCategories();
+        this.notificationContext?.peek("positive", {
+          data: {
+            message: 'Definition updated successfully.',
+            headline: 'Success'
+          }
+        });
+      }
+    })
+  }
+
+  createDefinition() {
+    fetch(`${UrlHelper.getBaseUrl()}/umbraco/blockfarmeditor/definitions/create`, {
+      method: "POST",
+      credentials: 'include',
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify(this.formData)
+    }).then(response => response.headers.get("location")).then(location => {
+      if (location) {
+        return fetch(location, {
+          credentials: 'include'
         }).then(response => response.json()).then(json => {
           if (json && json.data) {
             this.formData = json.data;
+            this.isEditing = true;
             this.saving = false;
             this.fetchCategories();
             this.notificationContext?.peek("positive", {
               data: {
-                message: 'Definition updated successfully.',
+                message: 'Definition created successfully.',
                 headline: 'Success'
               }
             });
           }
-        })
-      })
-    }
-  }
-
-  createDefinition() {
-    if (this.authContext) {
-      this.authContext.getLatestToken().then((token) => {
-        fetch(`${UrlHelper.getBaseUrl()}/umbraco/blockfarmeditor/definitions/create`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`
-          },
-          body: JSON.stringify(this.formData)
-        }).then(response => response.headers.get("location")).then(location => {
-          if (location) {
-            return fetch(location, {
-              headers: { Authorization: `Bearer ${token}` }
-            }).then(response => response.json()).then(json => {
-              if (json && json.data) {
-                this.formData = json.data;
-                this.isEditing = true;
-                this.saving = false;
-                this.fetchCategories();
-                this.notificationContext?.peek("positive", {
-                  data: {
-                    message: 'Definition created successfully.',
-                    headline: 'Success'
-                  }
-                });
-              }
-            });
-          }
-        }).catch(error => {
-          this.notificationContext?.peek("danger", {
-            data: {
-              message: error.message || 'An error occurred while creating the definition.',
-              headline: 'Error creating definition'
-            }
-          });
-          this.isEditing = false;
-          this.saving = false;
         });
-      })
-    }
+      }
+    }).catch(error => {
+      this.notificationContext?.peek("danger", {
+        data: {
+          message: error.message || 'An error occurred while creating the definition.',
+          headline: 'Error creating definition'
+        }
+      });
+      this.isEditing = false;
+      this.saving = false;
+    });
   }
 
   private async openFileBrowser() {

@@ -20,7 +20,7 @@ BlockFarmEditor is a visual content editor for Umbraco that enables flexible, bl
 
 ## Technology Stack
 
-- **Backend**: .NET 10, C#, Umbraco CMS 17.x
+- **Backend**: .NET 11, C#, Umbraco CMS 19.x
 - **Frontend**: Lit, Vite, TypeScript (4 separate projects in the RCL)
 - **Database**: Uses Umbraco's database abstraction (NPoco)
 - **Package Format**: NuGet
@@ -117,7 +117,7 @@ dotnet pack src/BlockFarmEditor.Umbraco/BlockFarmEditor.Umbraco.csproj
 ## Notes for AI Assistants
 
 - This is an **Umbraco CMS extension** - understand Umbraco concepts like Element Types, Property Editors, Data Types
-- The project uses **Umbraco 17.x** which is built on **.NET 10**
+- The project uses **Umbraco 19.x** which is built on **.NET 11**
 - Frontend code uses **Lit** (not React/Vue/Angular) for web components
 - Block definitions are configured through Umbraco's backoffice UI
 - Tag helpers like `<block-area>` are the primary rendering mechanism

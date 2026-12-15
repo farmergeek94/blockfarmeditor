@@ -6,7 +6,7 @@ uSync integration package for BlockFarmEditor that provides automatic synchroniz
 
 ### Prerequisites
 
-- **Umbraco CMS**: Version 17+ (compatible with .NET 10)
+- **Umbraco CMS**: Version 19+ (compatible with .NET 11)
 - **BlockFarmEditor.Umbraco.Core**: Core BlockFarmEditor package
 - **uSync**: Version 17+ for BackOffice integration
 

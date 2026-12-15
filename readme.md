@@ -92,6 +92,11 @@ Docs: https://blockfarmeditor.com/readme/layouts/
 ## History
 ### Recent releases
 
+- **19.0.0**: 
+  - Upgraded to Umbraco 19 and .NET 11.
+  - Updated frontend dependencies (lit 3.3.3, vite 8.4.3, @umbraco-cms/backoffice 19.0.0).
+  - Published blocks are now built by Umbraco's block element service, as Umbraco 19 removed the PublishedElement class.
+  - Breaking: IBlockPropertyValueMapper.ToBlockDefinition and ToPageDefinition now take the owning content and a preview flag.
 - **17.7.0**: 
   - Upgraded to Umbraco 17.7.0 and uSync 17.4.2.
   - Refactored block data and property value handling.
@@ -99,8 +104,5 @@ Docs: https://blockfarmeditor.com/readme/layouts/
 - **17.2.12**: Refactor block definitions retrieval to use BlockDefinitions type and flatten data structure
 - **17.2.11**: Resolved a bug where the block type names were not coming through.  
 - **17.2.10**: Updated to lock down the edit mode to only work in preview mode.
-- **17.2.9**: 
-  - correcting validation for the categories.
-  - Resolved bug importing into sql db.
 
 Full changelog: https://github.com/farmergeek94/blockfarmeditor/blob/main/CHANGELOG.md

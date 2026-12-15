@@ -7,9 +7,11 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Umbraco.Cms.Core.Cache;
 using Umbraco.Cms.Core.Models;
+using Umbraco.Cms.Core.Models.Blocks;
 using Umbraco.Cms.Core.Models.Editors;
 using Umbraco.Cms.Core.Models.PublishedContent;
 using Umbraco.Cms.Core.PropertyEditors;
+using Umbraco.Cms.Core.PropertyEditors.ValueConverters;
 using Umbraco.Cms.Core.PublishedCache;
 using Umbraco.Cms.Core.Serialization;
 using Umbraco.Cms.Core.Services;
@@ -21,8 +23,8 @@ namespace BlockFarmEditor.Umbraco.Library.Services
         IServiceProvider serviceProvider,
         IContentTypeService contentTypeService,
         IPublishedContentTypeCache publishedContentTypeCache,
-        IPublishedModelFactory publishedModelFactory,
-        IVariationContextAccessor variationContextAccessor,
+        BlockEditorConverter blockEditorConverter,
+        ILanguageService languageService,
         PropertyEditorCollection propertyEditors,
         IDataTypeConfigurationCache dataTypeConfigurationCache,
         IConfigurationEditorJsonSerializer configurationEditorJsonSerializer,
@@ -35,6 +37,18 @@ namespace BlockFarmEditor.Umbraco.Library.Services
             public bool ToEditor { get; } = toEditor;
             public Dictionary<string, IEnumerable<BlockFarmEditorConfigurationAttribute>> ConfigMaps { get; } = configMaps;
             public Dictionary<(string ContentTypeAlias, string PropertyAlias), object?> Configurations { get; } = [];
+        }
+
+        private static readonly string?[] InvariantCulture = [null];
+
+        // State for building the published blocks of a single tree, so the languages are only read once, and only when a property needs them.
+        private sealed class PublishContext(IPublishedElement owner, bool preview, Func<string[]> getCultures)
+        {
+            private string[]? _cultures;
+
+            public IPublishedElement Owner { get; } = owner;
+            public bool Preview { get; } = preview;
+            public string?[] Cultures => _cultures ??= getCultures();
         }
 
         public void FromEditor(BlockData root) => MapBlock(root, new MapContext(false, blockDefinitionService.GetConfigMaps()));
@@ -119,11 +133,11 @@ namespace BlockFarmEditor.Umbraco.Library.Services
             return invariant;
         }
 
-        public PageDefinition ToPageDefinition(BlockData root)
+        public PageDefinition ToPageDefinition(BlockData root, IPublishedElement owner, bool preview)
         {
             var result = new PageDefinition
             {
-                Blocks = ToBlockDefinitions(root.Blocks)
+                Blocks = ToBlockDefinitions(root.Blocks, NewPublishContext(owner, preview))
             };
 
             if (Guid.TryParse(root.Unique, out var unique))
@@ -134,10 +148,20 @@ namespace BlockFarmEditor.Umbraco.Library.Services
             return result;
         }
 
-        private List<BlockDefinition<IPublishedElement>> ToBlockDefinitions(List<BlockData?>? blocks) =>
-            [.. (blocks ?? []).Select(x => x == null ? null : ToBlockDefinition(x)).OfType<BlockDefinition<IPublishedElement>>()];
+        public BlockDefinition<IPublishedElement>? ToBlockDefinition(BlockData block, IPublishedElement owner, bool preview) =>
+            ToBlockDefinition(block, NewPublishContext(owner, preview));
 
-        public BlockDefinition<IPublishedElement>? ToBlockDefinition(BlockData block)
+        private PublishContext NewPublishContext(IPublishedElement owner, bool preview)
+        {
+            ArgumentNullException.ThrowIfNull(owner);
+
+            return new PublishContext(owner, preview, () => [.. languageService.GetAllAsync().GetAwaiter().GetResult().Select(x => x.IsoCode)]);
+        }
+
+        private List<BlockDefinition<IPublishedElement>> ToBlockDefinitions(List<BlockData?>? blocks, PublishContext context) =>
+            [.. (blocks ?? []).Select(x => x == null ? null : ToBlockDefinition(x, context)).OfType<BlockDefinition<IPublishedElement>>()];
+
+        private BlockDefinition<IPublishedElement>? ToBlockDefinition(BlockData block, PublishContext context)
         {
             if (!Guid.TryParse(block.Unique, out var unique))
             {
@@ -146,7 +170,7 @@ namespace BlockFarmEditor.Umbraco.Library.Services
 
             var result = new BlockDefinition<IPublishedElement>
             {
-                Blocks = ToBlockDefinitions(block.Blocks),
+                Blocks = ToBlockDefinitions(block.Blocks, context),
                 Unique = unique
             };
 
@@ -157,7 +181,7 @@ namespace BlockFarmEditor.Umbraco.Library.Services
             if (contentType == null)
                 return result;
 
-            var sourceValues = new Dictionary<string, object?>();
+            var blockItemData = new BlockItemData(unique, contentTypeKey, contentType.Alias);
 
             if (block.Properties != null)
             {
@@ -169,15 +193,18 @@ namespace BlockFarmEditor.Umbraco.Library.Services
                         continue;
                     }
 
-                    // Store the source value - let Umbraco's property value converters handle the rest
-                    sourceValues[propertyType.Alias] = property.Value;
+                    // Hand over the stored value as the source value - Umbraco's property value converters handle the rest.
+                    // Block values are stored invariantly in the page json, so a property that varies by culture gets the same value in every culture.
+                    foreach (var culture in propertyType.VariesByCulture() ? context.Cultures : InvariantCulture)
+                    {
+                        blockItemData.Values.Add(new BlockPropertyValue { Alias = propertyType.Alias, Culture = culture, Value = property.Value });
+                    }
                 }
             }
 
-            var element = new PublishedElement(contentType, unique, sourceValues, false, PropertyCacheLevel.Element, variationContextAccessor.VariationContext!, null);
-
-            // Use model factory to get strongly-typed model
-            result.Properties = publishedModelFactory.CreateModel(element);
+            // Umbraco builds the element through its published cache, the same way it does for its own block editors.
+            // The result is owned by the page and has already been through the model factory, so it is the strongly-typed model.
+            result.Properties = blockEditorConverter.ConvertToElement(context.Owner, blockItemData, PropertyCacheLevel.Element, context.Preview, null);
 
             return result;
         }

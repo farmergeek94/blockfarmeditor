@@ -26,7 +26,7 @@ namespace BlockFarmEditor.Umbraco.Library.Converters
             try
             {
                 var root = BlockData.Parse(json);
-                return root == null ? null : blockPropertyValueMapper.Value.ToPageDefinition(root);
+                return root == null ? null : blockPropertyValueMapper.Value.ToPageDefinition(root, owner, preview);
             }
             catch (Exception ex)
             {

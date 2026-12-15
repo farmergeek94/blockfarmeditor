@@ -12,8 +12,13 @@ namespace BlockFarmEditor.Umbraco.Tests.Converters;
 public class BlockFarmEditorUmbracoConverterTests
 {
     private readonly BlockFarmServiceProvider _services = new();
-    private readonly IPublishedElement _owner = Mock.Of<IPublishedElement>();
+    private readonly IPublishedElement _owner;
     private int _mapperResolutions;
+
+    public BlockFarmEditorUmbracoConverterTests()
+    {
+        _owner = _services.Owner;
+    }
 
     private BlockFarmEditorUmbracoConverter Converter(IBlockPropertyValueMapper? mapper = null) =>
         new(new Lazy<IBlockPropertyValueMapper>(() =>
@@ -107,13 +112,31 @@ public class BlockFarmEditorUmbracoConverterTests
         var page = new PageDefinition();
         BlockData? received = null;
         var mapper = new Mock<IBlockPropertyValueMapper>();
-        mapper.Setup(x => x.ToPageDefinition(It.IsAny<BlockData>())).Callback((BlockData root) => received = root).Returns(page);
+        mapper
+            .Setup(x => x.ToPageDefinition(It.IsAny<BlockData>(), It.IsAny<IPublishedElement>(), It.IsAny<bool>()))
+            .Callback((BlockData root, IPublishedElement _, bool _) => received = root)
+            .Returns(page);
 
         var result = Converter(mapper.Object).ConvertSourceToIntermediate(_owner, PropertyType(), """{"unique":"abc","blocks":[{"unique":"def"}]}""", false);
 
         Assert.Same(page, result);
         Assert.Equal("abc", received!.Unique);
         Assert.Equal("def", Assert.Single(received.Blocks!)!.Unique);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ConvertSourceToIntermediate_BuildsTheBlocksAsPartOfThePropertysOwner_InItsPreviewState(bool preview)
+    {
+        var contentTypeKey = _services.AddPublishedElementType("title");
+        var json = $$$"""{"blocks":[{"unique":"{{{Guid.NewGuid()}}}","contentTypeKey":"{{{contentTypeKey}}}","properties":{"title":"Hello"}}]}""";
+
+        Converter().ConvertSourceToIntermediate(_owner, PropertyType(), json, preview);
+
+        var built = Assert.Single(_services.BuiltElements);
+        Assert.Same(_owner, built.Owner);
+        Assert.Equal(preview, built.Preview);
     }
 
     [Theory]
@@ -129,7 +152,7 @@ public class BlockFarmEditorUmbracoConverterTests
     public void ConvertSourceToIntermediate_WhenTheMapperFails_ReturnsNull_InsteadOfThrowing()
     {
         var mapper = new Mock<IBlockPropertyValueMapper>();
-        mapper.Setup(x => x.ToPageDefinition(It.IsAny<BlockData>())).Throws(new InvalidOperationException("boom"));
+        mapper.Setup(x => x.ToPageDefinition(It.IsAny<BlockData>(), It.IsAny<IPublishedElement>(), It.IsAny<bool>())).Throws(new InvalidOperationException("boom"));
 
         Assert.Null(Converter(mapper.Object).ConvertSourceToIntermediate(_owner, PropertyType(), "{}", false));
     }

@@ -1,5 +1,6 @@
 using System.Linq.Expressions;
 using BlockFarmEditor.Umbraco.Core.DTO;
+using BlockFarmEditor.Umbraco.Core.Models;
 using BlockFarmEditor.Umbraco.Core.Models.ConfigModels;
 using BlockFarmEditor.Umbraco.Library.Services;
 using BlockFarmEditor.Umbraco.Tests.Helpers;
@@ -204,6 +205,57 @@ public class BlockDefinitionServiceTests
         var reloaded = _service.RetrieveBlockFarmEditorDefinitions(force: true);
 
         Assert.Equal(2, reloaded.Count);
+        Assert.Equal(2, _queryCount);
+    }
+
+    [Fact]
+    public async Task Retrieve_WhileAnotherThreadIsStillLoading_NeverSeesAPartlyFilledCache()
+    {
+        var hero = AddBlock(HeroAlias);
+        Task<IDictionary<Guid, BlockFarmEditorDefinitionExpanded>>? concurrent = null;
+        var sawAnUnfinishedCache = false;
+        // reading the element types is in the middle of the load: the rows have been read, the definitions are not built yet
+        _services.ContentTypeService.Setup(x => x.GetAll()).Returns(() =>
+        {
+            if (concurrent == null)
+            {
+                concurrent = Task.Run(() => _service.RetrieveBlockFarmEditorDefinitions());
+                // the other thread has to wait for this load; if it gets an answer now, it was handed the cache before it was filled
+                sawAnUnfinishedCache = concurrent.Wait(TimeSpan.FromMilliseconds(250)) && concurrent.Result.Count == 0;
+            }
+
+            return _contentTypes;
+        });
+
+        var definitions = _service.RetrieveBlockFarmEditorDefinitions();
+
+        Assert.False(sawAnUnfinishedCache);
+        Assert.Equal([hero.Object.Key], definitions.Keys);
+        Assert.Equal([hero.Object.Key], (await concurrent!).Keys);
+        Assert.Equal(1, _queryCount);
+    }
+
+    [Fact]
+    public void ClearCache_WhileLoading_StillReturnsWhatWasLoaded_AndMakesTheNextRetrieveReload()
+    {
+        var hero = AddBlock(HeroAlias);
+        var cleared = false;
+        _services.ContentTypeService.Setup(x => x.GetAll()).Returns(() =>
+        {
+            if (!cleared)
+            {
+                cleared = true;
+                _service.ClearCache();
+            }
+
+            return _contentTypes;
+        });
+
+        var definitions = _service.RetrieveBlockFarmEditorDefinitions();
+        var plain = AddBlock(PlainAlias);
+
+        Assert.Equal([hero.Object.Key], definitions.Keys);
+        Assert.Equal(new HashSet<Guid> { hero.Object.Key, plain.Object.Key }, _service.RetrieveBlockFarmEditorDefinitions().Keys.ToHashSet());
         Assert.Equal(2, _queryCount);
     }
 

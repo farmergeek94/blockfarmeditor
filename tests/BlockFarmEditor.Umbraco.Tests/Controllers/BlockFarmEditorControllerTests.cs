@@ -59,7 +59,7 @@ public class BlockFarmEditorControllerTests
             _services.Mapper,
             _layoutService.Object,
             _database.ToFactory().Object,
-            Mock.Of<IFileService>(),
+            Mock.Of<ITemplateService>(),
             NullLogger<BlockFarmEditorController>.Instance).WithHttpContext(body);
 
     #region Authorization
@@ -262,6 +262,23 @@ public class BlockFarmEditorControllerTests
         var model = Assert.IsAssignableFrom<IPublishedElement>(result.Model);
         Assert.Equal(contentTypeKey, model.ContentType.Key);
         Assert.Equal("Hello", model.Properties.Single(x => x.Alias == "title").GetSourceValue());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RenderBlock_BuildsTheBlockAsPartOfThePage_InThePreviewStateThePageWasLoadedWith(bool inPreviewMode)
+    {
+        var pageKey = Guid.NewGuid();
+        var page = AddPage(pageKey);
+        var contentTypeKey = AddBlockType("heroBlock");
+        _umbracoContext.SetupGet(x => x.InPreviewMode).Returns(inPreviewMode);
+
+        await Controller(BlockJson(contentTypeKey)).RenderBlock(pageKey, null);
+
+        var built = Assert.Single(_services.BuiltElements);
+        Assert.Same(page, built.Owner);
+        Assert.Equal(inPreviewMode, built.Preview);
     }
 
     [Fact]

@@ -203,7 +203,7 @@ public class BlockFarmEditorContextTests
         var loginPageDefinition = PageWithBlocks();
         Protect(ProtectedPath);
         _memberManager.Setup(x => x.GetCurrentMemberAsync()).ReturnsAsync((MemberIdentityUser?)null);
-        _contentCache.Setup(x => x.GetById(LoginNodeId)).Returns(Content(loginPageDefinition, path: "-1,1001").Object);
+        _contentCache.Setup(x => x.GetByIdAsync(LoginNodeId, It.IsAny<bool?>())).ReturnsAsync(Content(loginPageDefinition, path: "-1,1001").Object);
 
         await SetPageDefinition(Content(PageWithBlocks()).Object, editMode: true, preview: true);
 
@@ -243,7 +243,7 @@ public class BlockFarmEditorContextTests
         var noAccessPageDefinition = PageWithBlocks();
         Protect(ProtectedPath);
         SignedInMember("Bronze");
-        _contentCache.Setup(x => x.GetById(NoAccessNodeId)).Returns(Content(noAccessPageDefinition, path: "-1,1002").Object);
+        _contentCache.Setup(x => x.GetByIdAsync(NoAccessNodeId, It.IsAny<bool?>())).ReturnsAsync(Content(noAccessPageDefinition, path: "-1,1002").Object);
 
         await SetPageDefinition(Content(PageWithBlocks()).Object, editMode: true, preview: true);
 
