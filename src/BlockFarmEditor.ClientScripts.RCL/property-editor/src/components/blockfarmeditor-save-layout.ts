@@ -2,7 +2,6 @@ import { css, html, type PropertyValues } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { type UmbModalContext, type UmbModalExtensionElement } from '@umbraco-cms/backoffice/modal';
 import { UmbLitElement } from "@umbraco-cms/backoffice/lit-element";
-import { UMB_AUTH_CONTEXT, UmbAuthContext } from "@umbraco-cms/backoffice/auth";
 
 import type { Layout } from '../../../models/Layout';
 import type { SaveLayoutModalData } from "../tokens/save-layout-modal.token";
@@ -13,16 +12,11 @@ import { UMB_NOTIFICATION_CONTEXT, UmbNotificationContext } from "@umbraco-cms/b
 
 @customElement('bf-save-layout-modal')
 export class SaveLayoutModalElement extends UmbLitElement implements UmbModalExtensionElement<SaveLayoutModalData> {
-    authContext?: UmbAuthContext;
-    
     private notificationContext?: UmbNotificationContext;
     private _iconPickerModal: UmbModalRouteRegistrationController;
     
     constructor() {
         super();
-        this.consumeContext(UMB_AUTH_CONTEXT, (context) => {
-            this.authContext = context;
-        })
 
         this._iconPickerModal = new UmbModalRouteRegistrationController(
                     this,
@@ -73,15 +67,13 @@ export class SaveLayoutModalElement extends UmbLitElement implements UmbModalExt
     }   
 
     fetchCategories() {
-        this.authContext?.getLatestToken().then((token) => {
-          return fetch(`${UrlHelper.getBaseUrl()}/umbraco/blockfarmeditor/layouts/categories`, {
-            headers: { Authorization: `Bearer ${token}` }
-          }).then(response => response.json()).then(json => {
-            if (json && json.data) {
-              this.categories = json.data;
-              this.newCategory = !this.categories.includes(this.layout.category);
-            }
-          })
+        fetch(`${UrlHelper.getBaseUrl()}/umbraco/blockfarmeditor/layouts/categories`, {
+          credentials: 'include'
+        }).then(response => response.json()).then(json => {
+          if (json && json.data) {
+            this.categories = json.data;
+            this.newCategory = !this.categories.includes(this.layout.category);
+          }
         }).catch(error => {
           this.notificationContext?.peek("danger", {
             data: {
@@ -97,26 +89,23 @@ export class SaveLayoutModalElement extends UmbLitElement implements UmbModalExt
     }
 
     #saveModal = () => {
-        this.authContext?.getLatestToken().then(token => {
-                    this.layout = {...this.layout, layout: this.data?.layout || ''},
-                    fetch(`${UrlHelper.getBaseUrl()}/umbraco/blockfarmeditor/layouts/create/`, {
-                        credentials: 'include',
-                        headers: {
-                            'Content-Type': 'application/json',
-                            Authorization: `Bearer ${token}`
-                        },
-                        body: JSON.stringify(this.layout),
-                        method: 'POST'
-                    }).then((response) => {
-                        if (response.ok) {                  
-                            this.modalContext?.submit();
-                        } else {
-                            console.error('Failed to fetch block definitions:', response.statusText);
-                        }
-                    }).catch((error) => {
-                        console.error('Error fetching block definitions:', error);
-                    });
-                })
+        this.layout = {...this.layout, layout: this.data?.layout || ''};
+        fetch(`${UrlHelper.getBaseUrl()}/umbraco/blockfarmeditor/layouts/create/`, {
+            credentials: 'include',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify(this.layout),
+            method: 'POST'
+        }).then((response) => {
+            if (response.ok) {
+                this.modalContext?.submit();
+            } else {
+                console.error('Failed to fetch block definitions:', response.statusText);
+            }
+        }).catch((error) => {
+            console.error('Error fetching block definitions:', error);
+        });
     }
 
     #selectIcon = () => {

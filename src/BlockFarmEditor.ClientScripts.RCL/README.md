@@ -5,7 +5,7 @@ This README covers frontend setup and development workflows for the client scrip
 ## Prerequisites
 
 - Node.js LTS and npm
-- .NET 10 (or later) to run the Umbraco site
+- .NET 11 (or later) to run the Umbraco site
 - An Umbraco solution that includes the Block Farm Editor projects
 
 ## Projects in this RCL

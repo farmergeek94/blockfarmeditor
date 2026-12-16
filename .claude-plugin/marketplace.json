@@ -1,0 +1,15 @@
+{
+  "name": "blockfarmeditor",
+  "description": "Skills for building with and editing content in Block Farm Editor, the visual block editor for Umbraco.",
+  "owner": {
+    "name": "farmergeek94"
+  },
+  "plugins": [
+    {
+      "name": "blockfarmeditor",
+      "description": "Skills for working with Block Farm Editor, the visual block editor for Umbraco: build blocks and block areas, and read or change the blocks on a page.",
+      "source": "./plugins/blockfarmeditor",
+      "homepage": "https://blockfarmeditor.com/readme"
+    }
+  ]
+}

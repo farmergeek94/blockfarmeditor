@@ -47,6 +47,43 @@ namespace BlockFarmEditor.Umbraco.Controllers
         }
 
         /// <summary>
+        /// List the enabled block definitions, each with the element type it belongs to and how it is rendered.
+        /// Read only, so it needs backoffice access alone: this is what an API user calls to learn which blocks a site offers.
+        /// </summary>
+        /// <returns>The enabled definitions, ordered by category and name</returns>
+        [HttpGet]
+        public IActionResult List()
+        {
+            try
+            {
+                var definitions = blockDefinitionService.RetrieveBlockFarmEditorDefinitions().Values
+                    .OrderBy(def => def.Category, StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(def => def.ContentType?.Name ?? def.ContentTypeAlias, StringComparer.OrdinalIgnoreCase)
+                    .Select(def => new
+                    {
+                        key = def.Key,
+                        alias = def.ContentTypeAlias,
+                        name = def.ContentType?.Name,
+                        description = def.ContentType?.Description,
+                        icon = def.ContentType?.Icon,
+                        contentTypeKey = def.ContentType?.Key,
+                        category = def.Category,
+                        type = def.Type,
+                        viewPath = def.ViewPath,
+                        viewComponent = def.DefinitionAttribute?.ViewComponentType?.FullName
+                    })
+                    .ToList();
+
+                return Ok(new { data = definitions });
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "Error listing BlockFarmEditor definitions");
+                return StatusCode(500, "Internal server error");
+            }
+        }
+
+        /// <summary>
         /// Export comprehensive package with definitions, element types, data types, and partial views.
         /// </summary>
         /// <param name="request">Export options including definition keys and download flag</param>
@@ -282,6 +319,43 @@ namespace BlockFarmEditor.Umbraco.Controllers
             catch (Exception ex)
             {
                 logger.LogError(ex, "Error updating BlockFarmEditor definition with ID {Id}", id);
+                return StatusCode(500, "Internal server error");
+            }
+        }
+
+        /// <summary>
+        /// Delete the BlockFarmEditor definition of an element type. The element type itself is left alone.
+        /// </summary>
+        /// <param name="alias">The content type alias</param>
+        /// <returns>The definition that was deleted</returns>
+        [HttpDelete]
+        [Authorize(Policy = AuthorizationPolicies.SectionAccessSettings)]
+        public async Task<IActionResult> Delete(string alias)
+        {
+            if (string.IsNullOrWhiteSpace(alias))
+            {
+                return BadRequest("An alias is required");
+            }
+
+            try
+            {
+                using var umbracoDatabase = umbracoDatabaseFactory.CreateDatabase();
+
+                var existing = await definitionService.GetByAliasAsync(umbracoDatabase, alias);
+                if (existing == null)
+                {
+                    return NotFound($"Definition with ContentTypeAlias '{alias}' not found");
+                }
+
+                await definitionService.DeleteAsync(umbracoDatabase, alias);
+
+                blockDefinitionService.ClearCache();
+
+                return Ok(new { data = existing });
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "Error deleting BlockFarmEditor definition with alias {Alias}", alias);
                 return StatusCode(500, "Internal server error");
             }
         }

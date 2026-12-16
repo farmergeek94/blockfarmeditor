@@ -5,6 +5,7 @@ using BlockFarmEditor.Umbraco.Library.Models;
 using BlockFarmEditor.Umbraco.Tests.Helpers;
 using Microsoft.Extensions.DependencyInjection;
 using Umbraco.Cms.Core.Models;
+using Umbraco.Cms.Core.Models.Blocks;
 using Umbraco.Cms.Core.Models.PublishedContent;
 using Umbraco.Cms.Core.PropertyEditors;
 using Umbraco.Cms.Core.Serialization;
@@ -79,6 +80,12 @@ public class BlockPropertyValueMapperTests
     private static string Json(object? value) => System.Text.Json.JsonSerializer.Serialize(value, BlockData.SerializerOptions);
 
     private static object? SourceValue(IPublishedElement element, string alias) => element.Properties.Single(x => x.Alias == alias).GetSourceValue();
+
+    private Core.Models.BuilderModels.BlockDefinition<IPublishedElement>? ToBlockDefinition(BlockData block) =>
+        _services.Mapper.ToBlockDefinition(block, _services.Owner, false);
+
+    private Core.Models.BuilderModels.PageDefinition ToPageDefinition(BlockData root) =>
+        _services.Mapper.ToPageDefinition(root, _services.Owner, false);
 
     #endregion
 
@@ -470,7 +477,7 @@ public class BlockPropertyValueMapperTests
     [InlineData("not-a-guid")]
     public void ToBlockDefinition_WithoutAValidUnique_ReturnsNull(string? unique)
     {
-        Assert.Null(_services.Mapper.ToBlockDefinition(new BlockData { Unique = unique }));
+        Assert.Null(ToBlockDefinition(new BlockData { Unique = unique }));
     }
 
     [Theory]
@@ -480,7 +487,7 @@ public class BlockPropertyValueMapperTests
     {
         var unique = Guid.NewGuid();
 
-        var block = _services.Mapper.ToBlockDefinition(new BlockData { Unique = unique.ToString(), ContentTypeKey = contentTypeKey });
+        var block = ToBlockDefinition(new BlockData { Unique = unique.ToString(), ContentTypeKey = contentTypeKey });
 
         Assert.NotNull(block);
         Assert.Equal(unique, block.Unique);
@@ -492,7 +499,7 @@ public class BlockPropertyValueMapperTests
     [Fact]
     public void ToBlockDefinition_WithUnknownContentType_ReturnsAPropertylessBlock()
     {
-        var block = _services.Mapper.ToBlockDefinition(Block(Guid.NewGuid(), new JsonObject { ["title"] = "x" }));
+        var block = ToBlockDefinition(Block(Guid.NewGuid(), new JsonObject { ["title"] = "x" }));
 
         Assert.NotNull(block);
         Assert.Null(block.Properties);
@@ -504,7 +511,7 @@ public class BlockPropertyValueMapperTests
         var contentTypeKey = _services.AddPublishedElementType("title");
         var data = Block(contentTypeKey, new JsonObject { ["title"] = "Hello" });
 
-        var block = _services.Mapper.ToBlockDefinition(data);
+        var block = ToBlockDefinition(data);
 
         Assert.NotNull(block?.Properties);
         Assert.Equal(Guid.Parse(data.Unique!), block.Unique);
@@ -514,15 +521,90 @@ public class BlockPropertyValueMapperTests
     }
 
     [Fact]
-    public void ToBlockDefinition_PassesTheElementThroughTheModelFactory()
+    public void ToBlockDefinition_WithUnknownContentType_DoesNotAskUmbracoForAnElement()
+    {
+        ToBlockDefinition(Block(Guid.NewGuid(), new JsonObject { ["title"] = "x" }));
+
+        Assert.Empty(_services.BuiltElements);
+    }
+
+    [Fact]
+    public void ToBlockDefinition_ReturnsTheModelUmbracoBuilt_WhichIsAlreadyStronglyTyped()
     {
         var contentTypeKey = _services.AddPublishedElementType("title");
         var typedModel = Definitions.Element(contentTypeKey);
-        _services.ModelFactory.Setup(x => x.CreateModel(It.IsAny<IPublishedElement>())).Returns(typedModel);
+        _services.BlockElementService
+            .Setup(x => x.BuildElementAsync(It.IsAny<IPublishedElement>(), It.IsAny<BlockItemData>(), It.IsAny<bool?>()))
+            .ReturnsAsync(typedModel);
 
-        var block = _services.Mapper.ToBlockDefinition(Block(contentTypeKey, []));
+        var block = ToBlockDefinition(Block(contentTypeKey, []));
 
         Assert.Same(typedModel, block!.Properties);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ToBlockDefinition_BuildsEveryElementAsPartOfItsOwner_InTheRequestedPreviewState(bool preview)
+    {
+        var contentTypeKey = _services.AddPublishedElementType("title");
+        var child = Block(contentTypeKey, new JsonObject { ["title"] = "child" });
+        var parent = Block(contentTypeKey, new JsonObject { ["title"] = "parent" }, child);
+
+        _services.Mapper.ToBlockDefinition(parent, _services.Owner, preview);
+
+        Assert.Equal(2, _services.BuiltElements.Count);
+        Assert.All(_services.BuiltElements, built =>
+        {
+            Assert.Same(_services.Owner, built.Owner);
+            Assert.Equal(preview, built.Preview);
+        });
+        Assert.Equal([Guid.Parse(child.Unique!), Guid.Parse(parent.Unique!)], _services.BuiltElements.Select(x => x.Data.Key));
+    }
+
+    [Fact]
+    public void ToBlockDefinition_WithoutAnOwner_Throws_BecauseABlockOnlyExistsWithinItsContent()
+    {
+        Assert.Throws<ArgumentNullException>(() => _services.Mapper.ToBlockDefinition(Container(), null!, false));
+        Assert.Throws<ArgumentNullException>(() => _services.Mapper.ToPageDefinition(Container(), null!, false));
+    }
+
+    [Fact]
+    public void ToBlockDefinition_PropertyThatVariesByCulture_GetsItsValueInEveryCulture_BecauseBlocksAreStoredInvariantly()
+    {
+        _services.Languages.Add("da-DK");
+        var contentTypeKey = _services.AddPublishedElementType(
+            BlockFarmServiceProvider.PublishedPropertyType("title", variations: ContentVariation.Culture),
+            BlockFarmServiceProvider.PublishedPropertyType("subtitle"));
+        var owner = BlockFarmServiceProvider.NewOwner(ContentVariation.Culture);
+
+        _services.Mapper.ToBlockDefinition(Block(contentTypeKey, new JsonObject { ["title"] = "Hello", ["subtitle"] = "World" }), owner, false);
+
+        var values = Assert.Single(_services.BuiltElements).Data.Values;
+        Assert.Equal(
+            [("title", "en-US", "Hello"), ("title", "da-DK", "Hello"), ("subtitle", null, "World")],
+            values.Select(x => (x.Alias, x.Culture, (string?)x.Value)));
+    }
+
+    [Fact]
+    public void ToBlockDefinition_OfInvariantProperties_DoesNotReadTheLanguages()
+    {
+        var contentTypeKey = _services.AddPublishedElementType("title");
+
+        ToBlockDefinition(Block(contentTypeKey, new JsonObject { ["title"] = "Hello" }, Block(contentTypeKey, new JsonObject { ["title"] = "Nested" })));
+
+        _services.LanguageService.Verify(x => x.GetAllAsync(), Times.Never);
+    }
+
+    [Fact]
+    public void ToBlockDefinition_ReadsTheLanguagesOncePerTree()
+    {
+        _services.Languages.Add("da-DK");
+        var contentTypeKey = _services.AddPublishedElementType(BlockFarmServiceProvider.PublishedPropertyType("title", variations: ContentVariation.Culture));
+
+        ToBlockDefinition(Block(contentTypeKey, new JsonObject { ["title"] = "Hello" }, Block(contentTypeKey, new JsonObject { ["title"] = "Nested" })));
+
+        _services.LanguageService.Verify(x => x.GetAllAsync(), Times.Once);
     }
 
     [Fact]
@@ -533,7 +615,7 @@ public class BlockPropertyValueMapperTests
             ("text", UmbracoModels.TextBoxEditorAlias), ("count", UmbracoModels.TextBoxEditorAlias), ("price", "Test.Decimal"),
             ("yes", UmbracoModels.TextBoxEditorAlias), ("nothing", UmbracoModels.TextBoxEditorAlias), ("link", UmbracoModels.TextBoxEditorAlias));
 
-        var block = _services.Mapper.ToBlockDefinition(Block(contentTypeKey, new JsonObject
+        var block = ToBlockDefinition(Block(contentTypeKey, new JsonObject
         {
             ["text"] = "Hello", ["count"] = 3, ["price"] = 12.5, ["yes"] = true, ["nothing"] = null, ["link"] = new JsonObject { ["url"] = "/about" }
         }))!;
@@ -551,7 +633,7 @@ public class BlockPropertyValueMapperTests
     {
         var contentTypeKey = _services.AddPublishedElementType("title", "subtitle");
 
-        var block = _services.Mapper.ToBlockDefinition(Block(contentTypeKey, new JsonObject { ["Title"] = "x", ["rogue"] = "y" }))!;
+        var block = ToBlockDefinition(Block(contentTypeKey, new JsonObject { ["Title"] = "x", ["rogue"] = "y" }))!;
 
         Assert.Equal(["title", "subtitle"], block.Properties!.Properties.Select(x => x.Alias));
         Assert.Equal("x", SourceValue(block.Properties, "title"));
@@ -565,7 +647,7 @@ public class BlockPropertyValueMapperTests
         var grandChild = Block(contentTypeKey, new JsonObject { ["title"] = "deep" });
         var child = Container(grandChild);
 
-        var block = _services.Mapper.ToBlockDefinition(Container(child, null, new BlockData { Unique = "invalid" }))!;
+        var block = ToBlockDefinition(Container(child, null, new BlockData { Unique = "invalid" }))!;
 
         var childBlock = Assert.Single(block.Blocks);
         Assert.Equal(Guid.Parse(child.Unique!), childBlock.Unique);
@@ -581,7 +663,7 @@ public class BlockPropertyValueMapperTests
     {
         var area = Container();
 
-        var page = _services.Mapper.ToPageDefinition(new BlockData { Blocks = [area, null, new BlockData { Unique = "invalid" }] });
+        var page = ToPageDefinition(new BlockData { Blocks = [area, null, new BlockData { Unique = "invalid" }] });
 
         Assert.Equal(Guid.Parse(area.Unique!), Assert.Single(page.Blocks).Unique);
     }
@@ -591,15 +673,15 @@ public class BlockPropertyValueMapperTests
     {
         var unique = Guid.NewGuid();
 
-        Assert.Equal(new Guid(Core.Models.BuilderModels.PageDefinition.GuidUnique), _services.Mapper.ToPageDefinition(new BlockData()).Unique);
-        Assert.Equal(new Guid(Core.Models.BuilderModels.PageDefinition.GuidUnique), _services.Mapper.ToPageDefinition(new BlockData { Unique = "invalid" }).Unique);
-        Assert.Equal(unique, _services.Mapper.ToPageDefinition(new BlockData { Unique = unique.ToString() }).Unique);
+        Assert.Equal(new Guid(Core.Models.BuilderModels.PageDefinition.GuidUnique), ToPageDefinition(new BlockData()).Unique);
+        Assert.Equal(new Guid(Core.Models.BuilderModels.PageDefinition.GuidUnique), ToPageDefinition(new BlockData { Unique = "invalid" }).Unique);
+        Assert.Equal(unique, ToPageDefinition(new BlockData { Unique = unique.ToString() }).Unique);
     }
 
     [Fact]
     public void ToPageDefinition_OfAnEmptyRoot_IsAnEmptyPage()
     {
-        Assert.Empty(_services.Mapper.ToPageDefinition(new BlockData()).Blocks);
+        Assert.Empty(ToPageDefinition(new BlockData()).Blocks);
     }
 
     #endregion

@@ -9,7 +9,6 @@ import type { BlockPropertiesModalData, BlockPropertiesModalResult } from '../to
 import { UrlHelper } from '../../../helpers/UrlHelper';
 import type { BlockDefinitions } from '../../../models/BlockDefinitions';
 import type BlockFarmEditorBlockDefinition from '../../../models/BlockFarmEditorBlockDefinition';
-import { UMB_AUTH_CONTEXT, UmbAuthContext } from '@umbraco-cms/backoffice/auth';
 import { repeat } from 'lit/directives/repeat.js';
 import type { UmbPropertyTypeValidationModel } from '@umbraco-cms/backoffice/content-type';
 import { UmbValidationContext } from '@umbraco-cms/backoffice/validation';
@@ -37,14 +36,10 @@ interface BlockGroup {
 
 @customElement('bf-block-properties-modal')
 export default class BlockPropertiesModalElement extends UmbModalBaseElement<BlockPropertiesModalData, BlockPropertiesModalResult> {
-    authContext?: UmbAuthContext;
     #validation: UmbValidationContext;
     #notificationContext?: UmbNotificationContext;
     constructor(){
         super();
-        this.consumeContext(UMB_AUTH_CONTEXT, context => {
-            this.authContext = context;
-        })
         this.#validation = new UmbValidationContext(this);
 
         this.#notificationContext = new UmbNotificationContext(this);
@@ -85,13 +80,8 @@ export default class BlockPropertiesModalElement extends UmbModalBaseElement<Blo
 
         // Set initial properties
         try {
-            const authToken = await this.authContext?.getLatestToken();
-
             const response = await fetch(`${UrlHelper.getBaseUrl()}/umbraco/blockfarmeditor/getpropertyeditors?contentTypeKey=${this.data.block.contentTypeKey}`, {
-                credentials: 'include',
-                headers:{
-                    Authorization: `Bearer ${authToken}`
-                }
+                credentials: 'include'
             });
             
             if (response.ok) {

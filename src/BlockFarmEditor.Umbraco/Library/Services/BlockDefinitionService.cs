@@ -26,21 +26,26 @@ namespace BlockFarmEditor.Umbraco.Library.Services
         IContentTypeService contentTypeService,
         ITypeFinder typeFinder) : IBlockDefinitionService
     {
+        // Each cache is built in full before it is published to its field, so a concurrent reader never sees a partly filled one.
         private ConcurrentDictionary<string, BlockFarmEditorDefinitionAttribute>? _typeMap;
         private ConcurrentDictionary<string, IEnumerable<BlockFarmEditorConfigurationAttribute>>? _configMap;
 
         private ConcurrentDictionary<Guid, BlockFarmEditorDefinitionExpanded>? _blockFarmEditorDefinition;
+        // Counts the cache clears, so a load that was overtaken by one is not kept.
+        private int _blockFarmEditorDefinitionVersion;
         private readonly object _initializationLock = new();
 
         private Dictionary<string, BlockFarmEditorDefinitionAttribute> GetTypeMap()
         {
-            if (_typeMap == null)
+            var typeMap = _typeMap;
+            if (typeMap == null)
             {
                 lock (_initializationLock)
                 {
-                    if (_typeMap == null)
+                    typeMap = _typeMap;
+                    if (typeMap == null)
                     {
-                        _typeMap = new();
+                        typeMap = new();
                         var typeToSearch = typeof(BlockFarmEditorDefinitionAttribute);
 
                         // Use Umbraco's ITypeFinder instead of AppDomain
@@ -50,26 +55,30 @@ namespace BlockFarmEditor.Umbraco.Library.Services
 
                         foreach (var attribute in attributes)
                         {
-                            if (!_typeMap.TryAdd(attribute.Identifier, attribute))
+                            if (!typeMap.TryAdd(attribute.Identifier, attribute))
                             {
                                 logger.LogWarning("Duplicate BlockFarmEditorDefinitionAttribute found for identifier '{Identifier}'.", attribute.Identifier);
                             }
                         }
+
+                        _typeMap = typeMap;
                     }
                 }
             }
-            return _typeMap.ToDictionary(kvp => kvp.Key, kvp => kvp.Value);
+            return typeMap.ToDictionary(kvp => kvp.Key, kvp => kvp.Value);
         }
 
         public Dictionary<string, IEnumerable<BlockFarmEditorConfigurationAttribute>> GetConfigMaps()
         {
-            if (_configMap == null)
+            var configMap = _configMap;
+            if (configMap == null)
             {
                 lock (_initializationLock)
                 {
-                    if (_configMap == null)
+                    configMap = _configMap;
+                    if (configMap == null)
                     {
-                        _configMap = new();
+                        configMap = new();
 
                         var typeToSearch = typeof(BlockFarmEditorConfigurationAttribute);
                          // Use Umbraco's ITypeFinder instead of AppDomain
@@ -80,16 +89,19 @@ namespace BlockFarmEditor.Umbraco.Library.Services
                         var attrs = attributes.GroupBy(x => x.Alias);
                         foreach (var group in attrs)
                         {
-                            _configMap.TryAdd(group.Key, group);
+                            configMap.TryAdd(group.Key, group);
                         }
+
+                        _configMap = configMap;
                     }
                 }
             }
-            return _configMap.ToDictionary(kvp => kvp.Key, kvp => kvp.Value);
+            return configMap.ToDictionary(kvp => kvp.Key, kvp => kvp.Value);
         }
 
         public void ClearCache()
         {
+            Interlocked.Increment(ref _blockFarmEditorDefinitionVersion);
             _blockFarmEditorDefinition = null;
         }
 
@@ -100,14 +112,18 @@ namespace BlockFarmEditor.Umbraco.Library.Services
                 ClearCache();
             }
 
-            if (_blockFarmEditorDefinition == null)
+            var definitions = _blockFarmEditorDefinition;
+            if (definitions == null)
             {
                 lock (_initializationLock)
                 {
-                    // Double-check pattern: verify the collection is still empty after acquiring the lock
-                    if (_blockFarmEditorDefinition == null)
+                    // Double-check pattern: verify the cache is still empty after acquiring the lock
+                    definitions = _blockFarmEditorDefinition;
+                    if (definitions == null)
                     {
-                        _blockFarmEditorDefinition = new();
+                        var version = Volatile.Read(ref _blockFarmEditorDefinitionVersion);
+
+                        definitions = new();
                         using var scope = coreScopeProvider.CreateCoreScope();
                         using var umbracoDatabase = umbracoDatabaseFactory.CreateDatabase();
                         var query = umbracoDatabase.Query<BlockFarmEditorDefinitionDTO>();
@@ -129,12 +145,20 @@ namespace BlockFarmEditor.Umbraco.Library.Services
                             item.ContentType = contentTypes.GetValueOrDefault(item.ContentTypeAlias);
                             item.PropertyConfigs = configMaps.GetValueOrDefault(item.ContentTypeAlias) ?? [];
                             if (item.ContentType != null)
-                                _blockFarmEditorDefinition.TryAdd(item.ContentType.Key, item);
+                                definitions.TryAdd(item.ContentType.Key, item);
+                        }
+
+                        // The cache was cleared while this was loading, so what was read may be out of date:
+                        // this caller still gets it, but the next one loads again.
+                        _blockFarmEditorDefinition = definitions;
+                        if (version != Volatile.Read(ref _blockFarmEditorDefinitionVersion))
+                        {
+                            _blockFarmEditorDefinition = null;
                         }
                     }
                 }
             }
-            return _blockFarmEditorDefinition;
+            return definitions;
         }
 
         private async Task<IDictionary<string, BlockFarmEditorPropertyEditorModel>> _retrievePropertyTypes(IEnumerable<IPropertyType> propertyTypes, IEnumerable<BlockFarmEditorConfigurationAttribute> configs)

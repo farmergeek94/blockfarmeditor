@@ -2,7 +2,6 @@ import { css, html } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { UmbModalBaseElement } from '@umbraco-cms/backoffice/modal';
 import type { ExportModalData, ExportModalResult, ExportDefinitionItem } from '../tokens/export-modal.token';
-import { UMB_AUTH_CONTEXT, type UmbAuthContext } from "@umbraco-cms/backoffice/auth";
 import { UrlHelper } from "../../../helpers/UrlHelper";
 import { repeat } from "lit/directives/repeat.js";
 
@@ -12,15 +11,6 @@ interface GroupedDefinitions {
 
 @customElement('bf-export-modal')
 export class ExportModalElement extends UmbModalBaseElement<ExportModalData, ExportModalResult> {
-    private authContext?: UmbAuthContext;
-
-    constructor() {
-        super();
-        this.consumeContext(UMB_AUTH_CONTEXT, (context) => {
-            this.authContext = context;
-        });
-    }
-
     @state()
     private _definitions: ExportDefinitionItem[] = [];
 
@@ -43,12 +33,8 @@ export class ExportModalElement extends UmbModalBaseElement<ExportModalData, Exp
     private async _loadDefinitions() {
         this._loading = true;
         try {
-            const token = await this.authContext?.getLatestToken();
             const response = await fetch(`${UrlHelper.getBaseUrl()}/umbraco/blockfarmeditor/definitions/exportable`, {
-                credentials: 'include',
-                headers: {
-                    'Authorization': `Bearer ${token}`
-                }
+                credentials: 'include'
             });
 
             if (response.ok) {

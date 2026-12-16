@@ -24,7 +24,7 @@ namespace BlockFarmEditor.Umbraco.Controllers
         , IBlockPropertyValueMapper blockPropertyValueMapper
         , IBlockFarmEditorLayoutService blockFarmEditorLayoutService
         , IUmbracoDatabaseFactory umbracoDatabaseFactory
-        , IFileService fileService
+        , ITemplateService templateService
         , ILogger<BlockFarmEditorController> logger) : Controller 
     {
         [Authorize]
@@ -45,7 +45,7 @@ namespace BlockFarmEditor.Umbraco.Controllers
                     var url = content.Url(culture, UrlMode.Absolute);
 
                     // Manually setup the PublishedRequest for this content so that it can be used in ViewComponents and other places that rely on the current request's content
-                    var publishedRequest = new PublishedRequestBuilder(new Uri(url), fileService)
+                    var publishedRequest = new PublishedRequestBuilder(new Uri(url), templateService)
                         .SetPublishedContent(content)
                         .SetCulture(culture)
                         .Build();
@@ -63,7 +63,8 @@ namespace BlockFarmEditor.Umbraco.Controllers
                         // the editor sends editor values, so convert them to stored values before building the published block.
                         blockPropertyValueMapper.FromEditor(blockData);
 
-                        var blockDefinition = blockPropertyValueMapper.ToBlockDefinition(blockData);
+                        // the block belongs to the page being edited, and is built with the preview state the page was loaded with.
+                        var blockDefinition = blockPropertyValueMapper.ToBlockDefinition(blockData, content, umbracoContext.InPreviewMode);
                         if (blockDefinition != null)
                         {
                             return RenderBlock(blockDefinition);

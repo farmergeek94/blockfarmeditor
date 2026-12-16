@@ -62,6 +62,7 @@ public class BlockFarmEditorDefinitionControllerTests
     [Theory]
     [InlineData(nameof(BlockFarmEditorDefinitionController.Create))]
     [InlineData(nameof(BlockFarmEditorDefinitionController.Update))]
+    [InlineData(nameof(BlockFarmEditorDefinitionController.Delete))]
     [InlineData(nameof(BlockFarmEditorDefinitionController.ExportPackage))]
     [InlineData(nameof(BlockFarmEditorDefinitionController.ImportPackage))]
     [InlineData(nameof(BlockFarmEditorDefinitionController.Exportable))]
@@ -70,6 +71,86 @@ public class BlockFarmEditorDefinitionControllerTests
         var attribute = Assert.Single(typeof(BlockFarmEditorDefinitionController).GetMethod(action)!.GetCustomAttributes(typeof(AuthorizeAttribute), true).Cast<AuthorizeAttribute>());
 
         Assert.Equal(AuthorizationPolicies.SectionAccessSettings, attribute.Policy);
+    }
+
+    [Fact]
+    public void List_NeedsNoMoreThanBackOfficeAccess()
+    {
+        Assert.Empty(typeof(BlockFarmEditorDefinitionController).GetMethod(nameof(BlockFarmEditorDefinitionController.List))!.GetCustomAttributes(typeof(AuthorizeAttribute), true));
+    }
+
+    #endregion
+
+    #region List
+
+    private class HeroViewComponent;
+
+    [Fact]
+    public void List_ReturnsEachDefinition_WithItsElementTypeAndHowItRenders()
+    {
+        var contentTypeKey = Guid.NewGuid();
+        var hero = Definitions.Expanded("heroBlock", contentTypeKey, category: "Content", viewPath: "~/Views/Partials/Hero.cshtml", name: "Hero", icon: "icon-star", description: "A hero");
+        _blockDefinitionService.Setup(x => x.RetrieveBlockFarmEditorDefinitions(false)).Returns(new Dictionary<Guid, Core.Models.BlockFarmEditorDefinitionExpanded> { [contentTypeKey] = hero });
+
+        var result = Assert.IsType<OkObjectResult>(_controller.List());
+
+        var item = Assert.Single(result.Json().GetProperty("data").EnumerateArray());
+        Assert.Equal(hero.Key, item.GetProperty("key").GetGuid());
+        Assert.Equal("heroBlock", item.GetProperty("alias").GetString());
+        Assert.Equal("Hero", item.GetProperty("name").GetString());
+        Assert.Equal("A hero", item.GetProperty("description").GetString());
+        Assert.Equal("icon-star", item.GetProperty("icon").GetString());
+        Assert.Equal(contentTypeKey, item.GetProperty("contentTypeKey").GetGuid());
+        Assert.Equal("Content", item.GetProperty("category").GetString());
+        Assert.Equal(hero.Type, item.GetProperty("type").GetString());
+        Assert.Equal("~/Views/Partials/Hero.cshtml", item.GetProperty("viewPath").GetString());
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, item.GetProperty("viewComponent").ValueKind);
+    }
+
+    [Fact]
+    public void List_NamesTheViewComponent_WhenOneIsRegisteredForTheBlock()
+    {
+        var hero = Definitions.Expanded("heroBlock", Guid.NewGuid(), viewComponentType: typeof(HeroViewComponent));
+        _blockDefinitionService.Setup(x => x.RetrieveBlockFarmEditorDefinitions(false)).Returns(new Dictionary<Guid, Core.Models.BlockFarmEditorDefinitionExpanded> { [hero.ContentType!.Key] = hero });
+
+        var result = Assert.IsType<OkObjectResult>(_controller.List());
+
+        var item = Assert.Single(result.Json().GetProperty("data").EnumerateArray());
+        Assert.Equal(typeof(HeroViewComponent).FullName, item.GetProperty("viewComponent").GetString());
+    }
+
+    [Fact]
+    public void List_OrdersByCategoryThenName()
+    {
+        var definitions = new[]
+        {
+            Definitions.Expanded("tabs", Guid.NewGuid(), category: "Content", name: "Tabs"),
+            Definitions.Expanded("row", Guid.NewGuid(), category: "Containers", name: "Row"),
+            Definitions.Expanded("alert", Guid.NewGuid(), category: "Content", name: "Alert")
+        };
+        _blockDefinitionService.Setup(x => x.RetrieveBlockFarmEditorDefinitions(false)).Returns(definitions.ToDictionary(x => x.ContentType!.Key, x => x));
+
+        var result = Assert.IsType<OkObjectResult>(_controller.List());
+
+        Assert.Equal(["row", "alert", "tabs"], result.Json().GetProperty("data").EnumerateArray().Select(x => x.GetProperty("alias").GetString()));
+    }
+
+    [Fact]
+    public void List_WhenThereAreNoDefinitions_ReturnsAnEmptyList()
+    {
+        _blockDefinitionService.Setup(x => x.RetrieveBlockFarmEditorDefinitions(false)).Returns(new Dictionary<Guid, Core.Models.BlockFarmEditorDefinitionExpanded>());
+
+        var result = Assert.IsType<OkObjectResult>(_controller.List());
+
+        Assert.Empty(result.Json().GetProperty("data").EnumerateArray());
+    }
+
+    [Fact]
+    public void List_WhenTheLookupFails_Returns500()
+    {
+        _blockDefinitionService.Setup(x => x.RetrieveBlockFarmEditorDefinitions(It.IsAny<bool>())).Throws(new InvalidOperationException("db down"));
+
+        _controller.List().AssertServerError("Internal server error");
     }
 
     #endregion
@@ -284,6 +365,55 @@ public class BlockFarmEditorDefinitionControllerTests
             .ThrowsAsync(new InvalidOperationException("db down"));
 
         (await _controller.Update(7, UpdateRequest())).AssertServerError("Internal server error");
+    }
+
+    #endregion
+
+    #region Delete
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  ")]
+    public async Task Delete_WithoutAnAlias_ReturnsBadRequest(string? alias)
+    {
+        Assert.IsType<BadRequestObjectResult>(await _controller.Delete(alias!));
+        _definitionService.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task Delete_WhenTheDefinitionDoesNotExist_ReturnsNotFound()
+    {
+        var result = Assert.IsType<NotFoundObjectResult>(await _controller.Delete("missing"));
+
+        Assert.Contains("missing", Assert.IsType<string>(result.Value));
+        _definitionService.Verify(x => x.DeleteAsync(It.IsAny<IUmbracoDatabase>(), It.IsAny<string>()), Times.Never);
+        _blockDefinitionService.Verify(x => x.ClearCache(), Times.Never);
+    }
+
+    [Fact]
+    public async Task Delete_RemovesTheDefinition_RefreshesTheCache_AndReturnsWhatWasDeleted()
+    {
+        var definition = Dtos.Definition("heroBlock", id: 4);
+        _definitionService.Setup(x => x.GetByAliasAsync(_database.Object, "heroBlock")).ReturnsAsync(definition);
+
+        var result = Assert.IsType<OkObjectResult>(await _controller.Delete("heroBlock"));
+
+        var data = result.Json().GetProperty("data");
+        Assert.Equal(4, data.GetProperty("id").GetInt32());
+        Assert.Equal("heroBlock", data.GetProperty("contentTypeAlias").GetString());
+        _definitionService.Verify(x => x.DeleteAsync(_database.Object, "heroBlock"), Times.Once);
+        _blockDefinitionService.Verify(x => x.ClearCache(), Times.Once);
+    }
+
+    [Fact]
+    public async Task Delete_WhenDeletingFails_Returns500_AndKeepsTheCache()
+    {
+        _definitionService.Setup(x => x.GetByAliasAsync(_database.Object, "heroBlock")).ReturnsAsync(Dtos.Definition("heroBlock"));
+        _definitionService.Setup(x => x.DeleteAsync(_database.Object, "heroBlock")).ThrowsAsync(new InvalidOperationException("db down"));
+
+        (await _controller.Delete("heroBlock")).AssertServerError("Internal server error");
+        _blockDefinitionService.Verify(x => x.ClearCache(), Times.Never);
     }
 
     #endregion

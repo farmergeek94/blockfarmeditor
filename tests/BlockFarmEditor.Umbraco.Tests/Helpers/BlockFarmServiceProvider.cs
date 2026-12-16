@@ -5,9 +5,11 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Umbraco.Cms.Core.Cache;
 using Umbraco.Cms.Core.Models;
+using Umbraco.Cms.Core.Models.Blocks;
 using Umbraco.Cms.Core.Models.Editors;
 using Umbraco.Cms.Core.Models.PublishedContent;
 using Umbraco.Cms.Core.PropertyEditors;
+using Umbraco.Cms.Core.PropertyEditors.ValueConverters;
 using Umbraco.Cms.Core.PublishedCache;
 using Umbraco.Cms.Core.Serialization;
 using Umbraco.Cms.Core.Services;
@@ -19,17 +21,30 @@ namespace BlockFarmEditor.Umbraco.Tests.Helpers;
 /// Mocks for the Umbraco services the block pipeline talks to, the real Umbraco JSON serializer, and a real
 /// <see cref="BlockPropertyValueMapper"/> wired to them.
 /// </summary>
+/// <remarks>
+/// Published blocks go through Umbraco's real <see cref="BlockEditorConverter"/>, up to the published cache's
+/// <see cref="IBlockElementService"/>, which is replaced by one that records what it was asked to build.
+/// </remarks>
 internal sealed class BlockFarmServiceProvider
 {
     public Mock<IPublishedContentTypeCache> PublishedContentTypeCache { get; } = new();
-    public Mock<IPublishedModelFactory> ModelFactory { get; } = new();
-    public Mock<IVariationContextAccessor> VariationContextAccessor { get; } = new();
+    public Mock<IBlockElementService> BlockElementService { get; } = new();
+    public Mock<ILanguageService> LanguageService { get; } = new();
     public Mock<IContentTypeService> ContentTypeService { get; } = new();
     public Mock<IDataTypeService> DataTypeService { get; } = new();
     public Mock<IDataTypeConfigurationCache> DataTypeConfigurationCache { get; } = new();
     public Mock<IBlockDefinitionService> BlockDefinitionService { get; } = new();
     public List<IDataEditor> DataEditors { get; } = [];
     public List<ContentPropertyData> FromEditorCalls { get; } = [];
+
+    /// <summary>The languages of the site, the first one being the default.</summary>
+    public List<string> Languages { get; } = ["en-US"];
+
+    /// <summary>What the published cache was asked to build, in order.</summary>
+    public List<(IPublishedElement Owner, BlockItemData Data, bool? Preview)> BuiltElements { get; } = [];
+
+    /// <summary>The content that holds the blocks, like the page.</summary>
+    public IPublishedElement Owner { get; }
     public IJsonSerializer JsonSerializer { get; } = new SystemTextJsonSerializer(new DefaultJsonSerializerEncoderFactory());
 
     private readonly Lazy<IServiceProvider> _provider;
@@ -37,9 +52,18 @@ internal sealed class BlockFarmServiceProvider
 
     public BlockFarmServiceProvider(Action<IServiceCollection>? configure = null)
     {
-        ModelFactory.Setup(x => x.CreateModel(It.IsAny<IPublishedElement>())).Returns((IPublishedElement element) => element);
-        VariationContextAccessor.SetupGet(x => x.VariationContext).Returns(new VariationContext());
         BlockDefinitionService.Setup(x => x.GetConfigMaps()).Returns([]);
+        Owner = NewOwner();
+
+        LanguageService.Setup(x => x.GetDefaultIsoCodeAsync()).ReturnsAsync(() => Languages[0]);
+        LanguageService.Setup(x => x.GetAllAsync()).ReturnsAsync(() => [.. Languages.Select(Language)]);
+        BlockElementService
+            .Setup(x => x.BuildElementAsync(It.IsAny<IPublishedElement>(), It.IsAny<BlockItemData>(), It.IsAny<bool?>()))
+            .ReturnsAsync((IPublishedElement owner, BlockItemData data, bool? preview) =>
+            {
+                BuiltElements.Add((owner, data, preview));
+                return Element(data);
+            });
 
         _provider = new Lazy<IServiceProvider>(() =>
         {
@@ -56,8 +80,8 @@ internal sealed class BlockFarmServiceProvider
             Provider,
             ContentTypeService.Object,
             PublishedContentTypeCache.Object,
-            ModelFactory.Object,
-            VariationContextAccessor.Object,
+            BlockEditorConverter(),
+            LanguageService.Object,
             new PropertyEditorCollection(new DataEditorCollection(() => DataEditors)),
             DataTypeConfigurationCache.Object,
             Mock.Of<IConfigurationEditorJsonSerializer>(),
@@ -107,22 +131,87 @@ internal sealed class BlockFarmServiceProvider
     public Guid AddPublishedElementType(params string[] propertyAliases) =>
         AddPublishedElementType([.. propertyAliases.Select(alias => (alias, UmbracoModels.TextBoxEditorAlias))]);
 
-    public Guid AddPublishedElementType(params (string Alias, string EditorAlias)[] properties)
+    public Guid AddPublishedElementType(params (string Alias, string EditorAlias)[] properties) =>
+        AddPublishedElementType([.. properties.Select(x => PublishedPropertyType(x.Alias, x.EditorAlias))]);
+
+    public Guid AddPublishedElementType(params IPublishedPropertyType[] propertyTypes)
     {
         var key = Guid.NewGuid();
         var contentType = new Mock<IPublishedContentType>();
         contentType.SetupGet(x => x.Key).Returns(key);
+        contentType.SetupGet(x => x.Alias).Returns("element" + key.ToString("N"));
         contentType.SetupGet(x => x.ItemType).Returns(PublishedItemType.Element);
-        contentType.SetupGet(x => x.PropertyTypes).Returns(properties.Select(x => PublishedPropertyType(x.Alias, x.EditorAlias)).ToList());
+        contentType.SetupGet(x => x.IsElement).Returns(true);
+        contentType.SetupGet(x => x.PropertyTypes).Returns(propertyTypes);
+        contentType
+            .Setup(x => x.GetPropertyType(It.IsAny<string>()))
+            .Returns((string alias) => propertyTypes.FirstOrDefault(x => x.Alias.Equals(alias, StringComparison.OrdinalIgnoreCase)));
         PublishedContentTypeCache.Setup(x => x.Get(PublishedItemType.Element, key)).Returns(contentType.Object);
         return key;
     }
 
-    private static IPublishedPropertyType PublishedPropertyType(string alias, string editorAlias)
+    /// <summary>Content of a type with the given variance, to build blocks as part of.</summary>
+    public static IPublishedElement NewOwner(ContentVariation variations = ContentVariation.Nothing)
+    {
+        var contentType = new Mock<IPublishedContentType>();
+        contentType.SetupGet(x => x.Variations).Returns(variations);
+
+        var owner = new Mock<IPublishedElement>();
+        owner.SetupGet(x => x.Id).Returns(1234);
+        owner.SetupGet(x => x.ContentType).Returns(contentType.Object);
+        return owner.Object;
+    }
+
+    private BlockEditorConverter BlockEditorConverter()
+    {
+        var variationContextAccessor = Mock.Of<IVariationContextAccessor>();
+        return new BlockEditorConverter(
+            PublishedContentTypeCache.Object,
+            Mock.Of<IPublishedModelFactory>(),
+            variationContextAccessor,
+            new BlockEditorVarianceHandler(LanguageService.Object, ContentTypeService.Object, variationContextAccessor),
+            BlockElementService.Object);
+    }
+
+    private ILanguage Language(string isoCode)
+    {
+        var language = new Mock<ILanguage>();
+        language.SetupGet(x => x.IsoCode).Returns(isoCode);
+        language.SetupGet(x => x.IsDefault).Returns(isoCode == Languages[0]);
+        return language.Object;
+    }
+
+    // Stands in for the element the published cache builds: its properties hold the source values they were handed.
+    private IPublishedElement Element(BlockItemData data)
+    {
+        var contentType = PublishedContentTypeCache.Object.Get(PublishedItemType.Element, data.ContentTypeKey)!;
+        var properties = contentType.PropertyTypes
+            .Select(propertyType =>
+            {
+                var property = new Mock<IPublishedProperty>();
+                property.SetupGet(x => x.Alias).Returns(propertyType.Alias);
+                property.SetupGet(x => x.PropertyType).Returns(propertyType);
+                property
+                    .Setup(x => x.GetSourceValue(It.IsAny<string?>(), It.IsAny<string?>()))
+                    .Returns(data.Values.FirstOrDefault(x => x.Alias == propertyType.Alias)?.Value);
+                return property.Object;
+            })
+            .ToList();
+
+        var element = new Mock<IPublishedElement>();
+        element.SetupGet(x => x.Key).Returns(data.Key);
+        element.SetupGet(x => x.ContentType).Returns(contentType);
+        element.SetupGet(x => x.Properties).Returns(properties);
+        element.Setup(x => x.GetProperty(It.IsAny<string>())).Returns((string alias) => properties.FirstOrDefault(x => x.Alias.Equals(alias, StringComparison.OrdinalIgnoreCase)));
+        return element.Object;
+    }
+
+    public static IPublishedPropertyType PublishedPropertyType(string alias, string editorAlias = UmbracoModels.TextBoxEditorAlias, ContentVariation variations = ContentVariation.Nothing)
     {
         var propertyType = new Mock<IPublishedPropertyType>();
         propertyType.SetupGet(x => x.Alias).Returns(alias);
         propertyType.SetupGet(x => x.EditorAlias).Returns(editorAlias);
+        propertyType.SetupGet(x => x.Variations).Returns(variations);
         propertyType.SetupGet(x => x.CacheLevel).Returns(PropertyCacheLevel.Element);
         propertyType.SetupGet(x => x.DeliveryApiCacheLevel).Returns(PropertyCacheLevel.Element);
         propertyType.SetupGet(x => x.DeliveryApiCacheLevelForExpansion).Returns(PropertyCacheLevel.Element);

@@ -7,18 +7,9 @@ import { UmbLitElement } from "@umbraco-cms/backoffice/lit-element";
 import { UrlHelper } from "../../../helpers/UrlHelper";
 import type { BlockDefinitions } from '../../../models/BlockDefinitions';
 import { repeat } from "lit/directives/repeat.js";
-import { UMB_AUTH_CONTEXT, UmbAuthContext } from "@umbraco-cms/backoffice/auth";
 
 @customElement('bf-add-block-modal')
 export class AddBlockModalElement extends UmbLitElement implements UmbModalExtensionElement<AddBlockModalData, AddBlockModalResult> {
-    authContext?: UmbAuthContext;
-    constructor() {
-        super();
-        this.consumeContext(UMB_AUTH_CONTEXT, (context) => {
-            this.authContext = context;
-        })
-    }
-
     @state()
     private _filteredDefinitions: BlockDefinitions = {};
 
@@ -36,13 +27,11 @@ export class AddBlockModalElement extends UmbLitElement implements UmbModalExten
     private _blockDefinitions?: BlockDefinitions;
 
     firstUpdated() {
-        this.authContext?.getLatestToken().then(token => 
-            fetch(`${UrlHelper.getBaseUrl()}/umbraco/blockfarmeditor/getblockdefinitions/`, {
+        fetch(`${UrlHelper.getBaseUrl()}/umbraco/blockfarmeditor/getblockdefinitions/`, {
                 credentials: 'include',
                 body: JSON.stringify({allowedBlocks: this.data?.allowedBlocks}),
                 headers: {
-                    'Content-Type': 'application/json',
-                    Authorization: `Bearer ${token}`
+                    'Content-Type': 'application/json'
                 },
                 method: 'POST'
             }).then((response) => {
@@ -61,7 +50,7 @@ export class AddBlockModalElement extends UmbLitElement implements UmbModalExten
                 }
             }).catch((error) => {
                 console.error('Error fetching block definitions:', error);
-            }));
+            });
     }
 
     #handleSearch = (e: InputEvent) => {

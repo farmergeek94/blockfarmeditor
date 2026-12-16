@@ -22,11 +22,17 @@ namespace BlockFarmEditor.Umbraco.Library.Services
         /// <summary>
         /// Builds the published block (and its nested blocks) from stored values.  Returns null when the block has no valid unique.
         /// </summary>
-        BlockDefinition<IPublishedElement>? ToBlockDefinition(BlockData block);
+        /// <param name="block">The stored block.</param>
+        /// <param name="owner">The content that holds the block, usually the page.  The published elements are built as part of it.</param>
+        /// <param name="preview">Whether the elements are built for preview.</param>
+        BlockDefinition<IPublishedElement>? ToBlockDefinition(BlockData block, IPublishedElement owner, bool preview);
 
         /// <summary>
         /// Builds the published page from the stored page root.  Blocks without a valid unique are left out.
         /// </summary>
-        PageDefinition ToPageDefinition(BlockData root);
+        /// <param name="root">The stored page root.</param>
+        /// <param name="owner">The content that holds the blocks, usually the page.  The published elements are built as part of it.</param>
+        /// <param name="preview">Whether the elements are built for preview.</param>
+        PageDefinition ToPageDefinition(BlockData root, IPublishedElement owner, bool preview);
     }
 }
