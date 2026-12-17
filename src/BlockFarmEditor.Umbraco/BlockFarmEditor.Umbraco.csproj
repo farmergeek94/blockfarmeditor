@@ -15,7 +15,7 @@
     <PackageProjectUrl>https://blockfarmeditor.com/readme/</PackageProjectUrl>
     <PackageIcon>BlockFarmEditorIcon.png</PackageIcon>
     <PackageTags>umbraco;visual;editor;block;blocks;builder;umbraco-marketplace;</PackageTags>
-    <PackageReleaseNotes>Upgraded to Umbraco 19 and .NET 11. Updated frontend dependencies (lit 3.3.3, vite 8.4.3, @umbraco-cms/backoffice 19.0.0). Published blocks are now built by Umbraco's block element service, as Umbraco 19 removed the PublishedElement class. Breaking: IBlockPropertyValueMapper.ToBlockDefinition and ToPageDefinition now take the owning content and a preview flag.</PackageReleaseNotes>
+    <PackageReleaseNotes>Upgraded to Umbraco 19 and .NET 11. Updated frontend dependencies (lit 3.3.3, vite 8.4.3, @umbraco-cms/backoffice 19.0.0). Published blocks are now built by Umbraco's block element service, as Umbraco 19 removed the PublishedElement class. Breaking: IBlockPropertyValueMapper.ToBlockDefinition and ToPageDefinition now take the owning content and a preview flag. Added an API endpoint to list the enabled block definitions. Added an API endpoint to delete a block definition. Requires Settings access, and leaves the element type in place.</PackageReleaseNotes>
     <PackageRequireLicenseAcceptance>True</PackageRequireLicenseAcceptance>
     <PackageLicenseFile>LICENSE</PackageLicenseFile>
     <VersionPrefix>19.0.0</VersionPrefix>
